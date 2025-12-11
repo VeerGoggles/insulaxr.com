@@ -9,17 +9,17 @@
     "lint": "eslint .",
     "preview": "vite preview"
   },
-  "dependencies": {
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.4.2",
-    "@react-three/xr": "^6.6.28",
-    "@types/three": "^0.181.0",
-    "clsx": "^2.1.1",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "simplex-noise": "^4.0.3",
-    "tailwind-merge": "^3.4.0",
-    "three": "^0.181.2"
+"dependencies": {
+    "@react-three/drei": "^9.x.x",
+    "@react-three/fiber": "^8.x.x",
+    "@react-three/xr": "^6.x.x",
+    "react": "^18.x.x",
+    "react-dom": "^18.x.x",
+    "simplex-noise": "^4.x.x",
+    "three": "^0.169.0" 
+  },
+  "overrides": {
+    "three": "$three"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

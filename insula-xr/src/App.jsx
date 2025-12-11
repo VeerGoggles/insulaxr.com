@@ -42,7 +42,11 @@ function App() {
       <div className='absolute inset-0 z-0'>
         <Canvas
           camera={{ position: [0, 1.6, 2], fov: 50 }} // Eye level for desktop debugging
-          gl={{ antialias: true, toneMappingExposure: 1.2 }}
+          gl={async (props) => {
+            const renderer = new THREE.WebGPURenderer(props);
+            await renderer.init();
+            return renderer;
+          }}
         >
           {/* 3. Wrap scene in XR */}
           <XR store={store}>
