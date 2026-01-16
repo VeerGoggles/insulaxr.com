@@ -9,23 +9,15 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden; /* Crucial for WebXR: prevents scrollbars hijacking the view */
-  background-color: #1a1f3c; /* Fallback color */
-  color: #dfe6e9;
-  -webkit-font-smoothing: antialiased;
+  overflow: hidden; /* Prevent scrollbars for the immersive feel */
+  background-color: #11001c; /* Matches 'insula-indigo' */
+  color: #c0c0c0; /* Matches 'cortex-silver' */
 }
 
-@layer components {
-  /* The "Insula Glass" Utility */
-  /* Creates the frosted medical HUD look */
+/* Custom Utility for Glassmorphism */
+@layer utilities {
   .glass-panel {
-    @apply bg-insula-surface bg-opacity-40 backdrop-blur-xl border border-insula-silver/10 shadow-xl;
-  }
-
-  /* A specialized button style for the HUD */
-  .btn-interactive {
-    @apply px-6 py-2 rounded-lg font-display uppercase tracking-widest text-sm 
-           transition-all duration-300 border border-transparent
-           hover:shadow-[0_0_15px_rgba(255,255,255,0.1)];
+    /* Updated to use the new variable names from tailwind.config.js */
+    @apply bg-insula-indigo/60 backdrop-blur-xl border border-cortex-silver/10 shadow-xl;
   }
 }

@@ -4,95 +4,103 @@ import { useXRInputSourceState, XRSpace } from "@react-three/xr";
 import { createNoise3D } from "simplex-noise";
 import * as THREE from "three";
 
-// --- Analytical 2-Bone IK Solver ---
-const solveIK = (target, shoulderPos, upperLen, lowerLen) => {
-  const dist = shoulderPos.distanceTo(target);
-  const clampedDist = Math.min(dist, upperLen + lowerLen - 0.01);
-  const numer = upperLen ** 2 + lowerLen ** 2 - clampedDist ** 2;
-  const denom = 2 * upperLen * lowerLen;
-  return Math.PI - Math.acos(Math.min(Math.max(numer / denom, -1), 1));
+// --- Analytic IK Solver (From Bible Section 4.1) ---
+const solveIK2Bone = (targetPos, originPos, length1, length2) => {
+  const distance = originPos.distanceTo(targetPos);
+  // Clamp to prevent singularity
+  const clampedDist = Math.min(distance, length1 + length2 - 0.001);
+  const cosElbow =
+    (length1 ** 2 + length2 ** 2 - clampedDist ** 2) / (2 * length1 * length2);
+  const angleElbow = Math.acos(Math.max(-1, Math.min(1, cosElbow)));
+  const lookMatrix = new THREE.Matrix4().lookAt(
+    originPos,
+    targetPos,
+    new THREE.Vector3(0, 1, 0)
+  );
+  const shoulderRotation = new THREE.Quaternion().setFromRotationMatrix(
+    lookMatrix
+  );
+
+  return {
+    shoulderRotation,
+    elbowAngle: angleElbow,
+    reachRatio: clampedDist / (length1 + length2),
+  };
 };
 
 export const TremorArm = () => {
-  const shoulderRef = useRef();
-  const upperArmRef = useRef();
-  const lowerArmRef = useRef();
-  const targetRef = useRef();
+  // Refs
+  const shoulderGroup = useRef();
+  const upperArm = useRef();
+  const forearm = useRef();
+  const targetVisualizer = useRef();
 
-  // 1. New v6 Way to track controller
-  // We use a ref to an <XRSpace /> component that will follow the controller
+  // v6 Controller Tracking
   const controllerTargetRef = useRef();
   const rightControllerState = useXRInputSourceState("controller", "right");
 
-  const noise3D = useMemo(() => createNoise3D());
+  // Logic
+  const noise3D = useMemo(() => createNoise3D(), []);
   const { gl, mouse, viewport } = useThree();
-
-  const UPPER_LEN = 0.4;
-  const LOWER_LEN = 0.4;
 
   useFrame((state) => {
     const time = state.clock.getElapsedTime();
 
-    // --- 2. Determine Input Target ---
-    let rawTarget = new THREE.Vector3();
-
-    // Check if we are in VR and if the controller is being tracked
+    // 1. Input Acquisition (Hybrid Approach)
+    const rawTarget = new THREE.Vector3();
     const isVR = gl.xr.isPresenting;
 
     if (isVR && controllerTargetRef.current) {
-      // Get the world position from the XRSpace helper
       controllerTargetRef.current.getWorldPosition(rawTarget);
     } else {
       // Desktop Fallback
-      const x = (mouse.x * viewport.width) / 4;
-      const y = (mouse.y * viewport.height) / 4 + 1.4;
-      rawTarget.set(x, y, -0.5);
+      const x = (mouse.x * viewport.width) / 2;
+      const y = (mouse.y * viewport.height) / 2;
+      rawTarget.set(x, y, 1.5);
     }
 
-    // --- 3. Inject Tremor ---
-    const frequency = 8.0;
-    const amplitude = 0.02;
+    // 2. Procedural Tremor Injection (Bible Section 4.2)
+    const tremorFrequency = 8.0;
+    const tremorAmplitude = 0.05;
+    const dx = noise3D(time * tremorFrequency, 0, 0);
+    const dy = noise3D(0, time * tremorFrequency, 0);
+    const dz = noise3D(0, 0, time * tremorFrequency);
 
-    const tremor = new THREE.Vector3(
-      noise3D(time * frequency, 0, 0),
-      noise3D(0, time * frequency, 0),
-      noise3D(0, 0, time * frequency)
-    ).multiplyScalar(amplitude);
+    const noisyTarget = rawTarget
+      .clone()
+      .add(new THREE.Vector3(dx, dy, dz).multiplyScalar(tremorAmplitude));
 
-    const finalTarget = rawTarget.clone().add(tremor);
+    // 3. IK Solution
+    const shoulderPos = shoulderGroup.current
+      ? shoulderGroup.current.getWorldPosition(new THREE.Vector3())
+      : new THREE.Vector3(2, 0, 0);
 
-    // --- 4. Solve IK ---
-    if (shoulderRef.current && upperArmRef.current && lowerArmRef.current) {
-      const shoulderPos = shoulderRef.current.getWorldPosition(
-        new THREE.Vector3()
+    const UPPER_ARM_LEN = 1.2;
+    const FOREARM_LEN = 1.0;
+    const solution = solveIK2Bone(
+      noisyTarget,
+      shoulderPos,
+      UPPER_ARM_LEN,
+      FOREARM_LEN
+    );
+
+    // 4. Apply Rotations & Colors
+    if (upperArm.current && forearm.current) {
+      upperArm.current.quaternion.copy(solution.shoulderRotation);
+      forearm.current.rotation.x = solution.elbowAngle;
+
+      // Visual feedback: Stress Color
+      const colorMix = new THREE.Color("#8A2BE2").lerp(
+        new THREE.Color("#FF00FF"),
+        solution.reachRatio
       );
-      upperArmRef.current.lookAt(finalTarget);
-      const elbowAngle = solveIK(
-        finalTarget,
-        shoulderPos,
-        UPPER_LEN,
-        LOWER_LEN
-      );
-      lowerArmRef.current.rotation.x = elbowAngle;
-
-      if (targetRef.current) targetRef.current.position.copy(finalTarget);
+      if (upperArm.current.material) upperArm.current.material.color = colorMix;
     }
   });
 
-  const BoneMaterial = (color) => (
-    <meshPhysicalMaterial
-      color={color}
-      roughness={0.2}
-      metalness={0.8}
-      emissive={color}
-      emissiveIntensity={0.2}
-      wireframe={true}
-    />
-  );
-
   return (
     <>
-      {/* v6 Logic: This Invisible object snaps to the real controller position */}
+      {/* v6 Controller Tracker */}
       {rightControllerState && (
         <XRSpace
           space={rightControllerState.inputSource.gripSpace}
@@ -100,42 +108,40 @@ export const TremorArm = () => {
         />
       )}
 
-      <group position={[0.2, 1.4, 0]}>
-        <mesh ref={shoulderRef}>
-          <sphereGeometry args={[0.05]} />
-          {BoneMaterial("#C0C0C0")}
+      <group ref={shoulderGroup} position={[1.5, 0, -1]}>
+        <mesh>
+          <sphereGeometry args={[0.2, 32, 32]} />
+          <meshStandardMaterial
+            color='#C0C0C0'
+            metalness={0.8}
+            roughness={0.2}
+          />
         </mesh>
 
-        <group ref={upperArmRef}>
-          <mesh position={[]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[]} />
-            {BoneMaterial("#8A2BE2")}
+        <group ref={upperArm}>
+          <mesh position={[0, 0, 0.6]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.08, 0.12, 1.2, 16]} />
+            <meshStandardMaterial color='#8A2BE2' />
           </mesh>
 
-          <group position={[]}>
+          <group position={[0, 0, 1.2]}>
             <mesh>
-              <sphereGeometry args={[0.04]} />
-              {BoneMaterial("#C0C0C0")}
+              <sphereGeometry args={[0.15]} />
+              <meshStandardMaterial color='#C0C0C0' metalness={0.8} />
             </mesh>
 
-            <group ref={lowerArmRef}>
-              <mesh position={[]} rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[]} />
-                {BoneMaterial("#00F5DC")}
+            <group ref={forearm}>
+              <mesh position={[0, 0, 0.5]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.06, 0.08, 1.0, 16]} />
+                <meshStandardMaterial color='#00F5DC' />
               </mesh>
-
-              <mesh position={[]}>
-                <boxGeometry args={[0.05, 0.1, 0.08]} />
-                <meshStandardMaterial color='#FF00FF' wireframe />
+              <mesh position={[0, 0, 1.0]}>
+                <boxGeometry args={[0.1, 0.2, 0.05]} />
+                <meshStandardMaterial color='#C0C0C0' />
               </mesh>
             </group>
           </group>
         </group>
-
-        <mesh ref={targetRef}>
-          <icosahedronGeometry args={[0.02]} />
-          <meshBasicMaterial color='white' />
-        </mesh>
       </group>
     </>
   );
